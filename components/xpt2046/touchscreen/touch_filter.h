@@ -19,6 +19,25 @@ class RawCorrection {
   float xx_{1}, xy_{0}, xc_{0}, yx_{0}, yy_{1}, yc_{0};
 };
 
+// What one poll read. A panel nobody touches can read a pressure far over any threshold: the first pressure answer comes
+// before the film has settled, and the position then wanders between the three readings of the same poll. A finger holds
+// the film, so its answers fit in the chip's 12 bits and its readings agree.
+struct Readings {
+  static constexpr int MOST = 4095;    // 12 bits; a larger answer is no measurement
+  static constexpr int SPREAD = 150;   // between the three readings of one axis
+  int z1, z2;
+  int x[3], y[3];
+  int pressure() const { return z1 + MOST - z2; }
+  bool believable() const {
+    return z1 >= 0 && z1 <= MOST && z2 >= 0 && z2 <= MOST && agree(x) && agree(y);
+  }
+ private:
+  static bool agree(const int (&v)[3]) {
+    const auto ends = std::minmax({v[0], v[1], v[2]});
+    return ends.first >= 0 && ends.second <= MOST && ends.second - ends.first <= SPREAD;
+  }
+};
+
 // XPT2046 ADC values can be wildly wrong as a finger first contacts/releases
 // the resistive sheet. Do not expose a lone sample as a new LVGL target.
 class TouchFilter {

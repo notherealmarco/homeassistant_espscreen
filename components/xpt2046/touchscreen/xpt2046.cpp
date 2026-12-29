@@ -29,6 +29,8 @@ void XPT2046Component::update_touches() {
 
   enable();
 
+  // The first answer after the chip slept is read before the film has settled: it is asked again and only logged.
+  const int16_t first = this->read_adc_(0xB1 /* touch_pressure_1 */);
   int16_t touch_pressure_1 = this->read_adc_(0xB1 /* touch_pressure_1 */);
   int16_t touch_pressure_2 = this->read_adc_(0xC1 /* touch_pressure_2 */);
   z_raw = touch_pressure_1 + 0xfff - touch_pressure_2;
@@ -47,14 +49,22 @@ void XPT2046Component::update_touches() {
 
   disable();
 
-  // Test build only: every sample over a light pressure, with the time since the last poll.
+  const bool pressed = touch;
+  const Readings readings{touch_pressure_1, touch_pressure_2, {data[1], data[3], data[5]}, {data[0], data[2], data[4]}};
+  touch = touch && readings.believable();
+
+  // Test build only: every sample taken for a finger, and one in ten of the others, so the log slows the screen little.
   const uint32_t now = millis();
   static uint32_t last_poll = 0;
+  static uint32_t polls = 0, refused = 0;
   const uint32_t gap = now - last_poll;
   last_poll = now;
-  if (z_raw >= 300) {
-    ESP_LOGI(TAG, "sample z=%d z1=%d z2=%d x=%d,%d,%d y=%d,%d,%d gap=%u", z_raw, touch_pressure_1, touch_pressure_2,
-             data[1], data[3], data[5], data[0], data[2], data[4], (unsigned) gap);
+  ++polls;
+  if (pressed && !touch) ++refused;
+  if (touch || polls % 10 == 0) {
+    ESP_LOGI(TAG, "%s first=%d z1=%d z2=%d x=%d,%d,%d y=%d,%d,%d gap=%u polls=%u refused=%u", touch ? "finger" : "idle",
+             first, touch_pressure_1, touch_pressure_2, data[1], data[3], data[5], data[0], data[2], data[4],
+             (unsigned) gap, (unsigned) polls, (unsigned) refused);
   }
 
   if (touch) {
