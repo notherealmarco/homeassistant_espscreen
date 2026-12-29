@@ -24,7 +24,7 @@ void XPT2046Component::setup() {
 }
 
 void XPT2046Component::update_touches() {
-  int16_t data[6], x_raw, y_raw, z_raw;
+  int16_t data[6] = {}, x_raw, y_raw, z_raw;
   bool touch = false;
 
   enable();
@@ -46,6 +46,16 @@ void XPT2046Component::update_touches() {
   data[5] = this->read_adc_(0xD0 /* X */);  // Last X touch power down
 
   disable();
+
+  // Test build only: every sample over a light pressure, with the time since the last poll.
+  const uint32_t now = millis();
+  static uint32_t last_poll = 0;
+  const uint32_t gap = now - last_poll;
+  last_poll = now;
+  if (z_raw >= 300) {
+    ESP_LOGI(TAG, "sample z=%d z1=%d z2=%d x=%d,%d,%d y=%d,%d,%d gap=%u", z_raw, touch_pressure_1, touch_pressure_2,
+             data[1], data[3], data[5], data[0], data[2], data[4], (unsigned) gap);
+  }
 
   if (touch) {
     x_raw = best_two_avg(data[1], data[3], data[5]);
@@ -104,14 +114,10 @@ int16_t XPT2046Component::best_two_avg(int16_t value1, int16_t value2, int16_t v
 }
 
 int16_t XPT2046Component::read_adc_(uint8_t ctrl) {  // NOLINT
-  uint8_t data[2];
-
-  this->write_byte(ctrl);
-  delay(1);
-  data[0] = this->read_byte();
-  data[1] = this->read_byte();
-
-  return ((data[0] << 8) | data[1]) >> 3;
+  // One transaction, as ESPHome's own driver reads: no pause between the question and the answer.
+  uint8_t data[3] = {ctrl, 0, 0};
+  this->transfer_array(data, sizeof(data));
+  return encode_uint16(data[1], data[2]) >> 3;
 }
 
 }  // namespace esphome::xpt2046
